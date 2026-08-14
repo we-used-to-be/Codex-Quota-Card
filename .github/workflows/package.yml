@@ -1,0 +1,76 @@
+name: Package
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Build Windows x64 package
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build-native -A x64
+
+      - name: Build Release
+        run: cmake --build build-native --config Release --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build-native -C Release --output-on-failure
+
+      - name: Package portable ZIP
+        id: package
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME
+          } else {
+            $version = "manual-$env:GITHUB_RUN_NUMBER"
+          }
+
+          $packageName = "CodexQuotaCard-$version-win-x64"
+          $staging = Join-Path $env:GITHUB_WORKSPACE "package"
+          $zipPath = Join-Path $env:GITHUB_WORKSPACE "$packageName.zip"
+
+          if (Test-Path -LiteralPath $staging) {
+            Remove-Item -LiteralPath $staging -Recurse -Force
+          }
+          if (Test-Path -LiteralPath $zipPath) {
+            Remove-Item -LiteralPath $zipPath -Force
+          }
+
+          New-Item -ItemType Directory -Path $staging -Force | Out-Null
+          cmake --install build-native --config Release --prefix $staging
+          Copy-Item -LiteralPath @("README.md", "LICENSE", "SECURITY.md") -Destination $staging
+          Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zipPath -CompressionLevel Optimal
+
+          "package_name=$packageName" >> $env:GITHUB_OUTPUT
+          "package_path=$zipPath" >> $env:GITHUB_OUTPUT
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.package_name }}
+          path: ${{ steps.package.outputs.package_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_PATH: ${{ steps.package.outputs.package_path }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME $env:PACKAGE_PATH `
+            --repo $env:GITHUB_REPOSITORY `
+            --title $env:GITHUB_REF_NAME `
+            --generate-notes
