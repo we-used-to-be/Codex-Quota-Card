@@ -30,6 +30,8 @@ constexpr UINT kRefreshDone = WM_APP + 2;
 constexpr UINT_PTR kSecondTimer = 1;
 constexpr UINT_PTR kRefreshTimer = 2;
 constexpr UINT_PTR kRefreshAnimationTimer = 3;
+constexpr UINT_PTR kResetCreditsTimer = 4;
+constexpr UINT kResetCreditsIntervalSeconds = 30 * 60;
 constexpr int kLogicalWidth = 336;
 constexpr int kLogicalHeight = 181;
 constexpr int kCornerDiameter = 32;
@@ -64,6 +66,7 @@ struct AppState {
     bool dark = false;
     bool dwm_rounded = false;
     bool refreshing = false;
+    bool manual_refresh_pending = false;
     bool explicit_exit = false;
     float refresh_angle = 0;
     int hover_button = -1;
@@ -166,9 +169,11 @@ void draw_icon(Graphics& graphics, int index, Rect rect, Color color) {
         graphics.TranslateTransform(cx, cy);
         graphics.RotateTransform(app.refresh_angle);
         graphics.TranslateTransform(-cx, -cy);
-        graphics.DrawArc(&pen, cx - static_cast<float>(dip(7)), cy - static_cast<float>(dip(7)), static_cast<float>(dip(14)), static_cast<float>(dip(14)), -55.0f, 285.0f);
-        PointF points[] = {{cx + dip(3), cy - dip(7)}, {cx + dip(7), cy - dip(6)}, {cx + dip(6), cy - dip(2)}};
-        graphics.DrawLines(&pen, points, 3);
+        Pen refresh_pen(color, std::max(1.0f, 1.2f * app.dpi / 96.0f));
+        refresh_pen.SetStartCap(LineCapRound); refresh_pen.SetEndCap(LineCapRound); refresh_pen.SetLineJoin(LineJoinRound);
+        graphics.DrawArc(&refresh_pen, cx - static_cast<float>(dip(7)), cy - static_cast<float>(dip(7)), static_cast<float>(dip(14)), static_cast<float>(dip(14)), 30.0f, 300.0f);
+        PointF points[] = {{cx + dip(4), cy - dip(7)}, {cx + dip(7), cy - dip(3)}, {cx + dip(3), cy - dip(2)}};
+        graphics.DrawLines(&refresh_pen, points, 3);
         graphics.Restore(state);
     } else if (index == 2) {
         PointF points[] = {{cx-dip(3),cy-dip(7)},{cx+dip(3),cy-dip(7)},{cx+dip(2),cy-dip(2)},{cx+dip(6),cy+dip(2)},
@@ -230,11 +235,27 @@ void paint(HWND window) {
         draw_icon(graphics, i, rect, colors.icon);
     }
 
-    text(graphics, L"本周剩余", 12, FontStyleRegular, colors.secondary, RectF(dip(17), dip(66), dip(120), dip(35)));
-    std::wstring percentage = app.quota.has_weekly_usage ? std::format(L"{:.0f}%", app.quota.weekly_remaining_percent()) : L"--%";
-    text(graphics, percentage, 29, FontStyleBold, colors.primary, RectF(dip(170), dip(59), dip(149), dip(42)), StringAlignmentFar);
-    rounded_rect(graphics, track, nullptr, RectF(dip(17.0f), dip(107.0f), dip(302.0f), dip(8.0f)), dip(4));
-    if (app.quota.has_weekly_usage) rounded_rect(graphics, fill, nullptr, RectF(dip(17.0f), dip(107.0f), static_cast<float>(dip(302) * app.quota.weekly_remaining_percent() / 100.0), dip(8.0f)), dip(4));
+    const bool is_plus = _wcsicmp(app.quota.plan_type.c_str(), L"Plus") == 0;
+    if (is_plus) {
+        const bool has_five_hour_usage = app.quota.primary_window && app.quota.primary_window->used_percent.has_value();
+        const double five_hour_remaining = has_five_hour_usage
+            ? std::clamp(100.0 - *app.quota.primary_window->used_percent, 0.0, 100.0) : 0.0;
+        text(graphics, L"5小时剩余", 12, FontStyleRegular, colors.secondary, RectF(dip(17), dip(66), dip(120), dip(35)));
+        std::wstring five_hour_percentage = has_five_hour_usage ? std::format(L"{:.0f}%", five_hour_remaining) : L"--%";
+        text(graphics, five_hour_percentage, 29, FontStyleBold, colors.primary, RectF(dip(170), dip(59), dip(149), dip(42)), StringAlignmentFar);
+        rounded_rect(graphics, track, nullptr, RectF(dip(17.0f), dip(107.0f), dip(302.0f), dip(8.0f)), dip(4));
+        if (has_five_hour_usage) rounded_rect(graphics, fill, nullptr, RectF(dip(17.0f), dip(107.0f), static_cast<float>(dip(302) * five_hour_remaining / 100.0), dip(8.0f)), dip(4));
+
+        std::wstring weekly_percentage = app.quota.has_weekly_usage
+            ? std::format(L"本周剩余 {:.0f}%", app.quota.weekly_remaining_percent()) : L"本周剩余 --%";
+        text(graphics, weekly_percentage, 11, FontStyleRegular, colors.secondary, RectF(dip(17), dip(119), dip(216), dip(18)));
+    } else {
+        text(graphics, L"本周剩余", 12, FontStyleRegular, colors.secondary, RectF(dip(17), dip(66), dip(120), dip(35)));
+        std::wstring percentage = app.quota.has_weekly_usage ? std::format(L"{:.0f}%", app.quota.weekly_remaining_percent()) : L"--%";
+        text(graphics, percentage, 29, FontStyleBold, colors.primary, RectF(dip(170), dip(59), dip(149), dip(42)), StringAlignmentFar);
+        rounded_rect(graphics, track, nullptr, RectF(dip(17.0f), dip(107.0f), dip(302.0f), dip(8.0f)), dip(4));
+        if (app.quota.has_weekly_usage) rounded_rect(graphics, fill, nullptr, RectF(dip(17.0f), dip(107.0f), static_cast<float>(dip(302) * app.quota.weekly_remaining_percent() / 100.0), dip(8.0f)), dip(4));
+    }
 
     auto credit = std::format(L"重置卡 {}", app.quota.available_reset_credits);
     const float badge_width = dip(76.0f);
@@ -276,24 +297,50 @@ void toggle_visibility() {
     else { ShowWindow(app.window, SW_SHOWNOACTIVATE); SetForegroundWindow(app.window); }
 }
 
-void begin_refresh() {
+void post_refresh_result(quota::RefreshResult result) {
+    auto payload = std::make_unique<quota::RefreshResult>(std::move(result));
+    PostMessageW(app.window, kRefreshDone, 0, reinterpret_cast<LPARAM>(payload.release()));
+}
+
+void start_refresh(quota::RefreshPart part) {
     app.refresh_angle = 0;
     SetTimer(app.window, kRefreshAnimationTimer, 40, nullptr);
     InvalidateRect(app.window, nullptr, FALSE);
-    if (app.refreshing) return;
     app.refreshing = true;
     app.quota.status = quota::Status::refreshing;
     app.quota.status_message = L"正在刷新";
-    std::thread([] {
+    std::thread([part] {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
-        auto result = std::make_unique<quota::RefreshResult>();
         auto auth = quota::load_auth();
         if (!auth) {
-            result->data.status = quota::Status::not_logged_in;
-            result->data.status_message = L"未登录 Codex";
-        } else *result = quota::refresh_quota(*auth);
-        PostMessageW(app.window, kRefreshDone, 0, reinterpret_cast<LPARAM>(result.release()));
+            quota::RefreshResult result;
+            result.data.status = quota::Status::not_logged_in;
+            result.data.status_message = L"未登录 Codex";
+            post_refresh_result(std::move(result));
+        } else if (part == quota::RefreshPart::combined) {
+            auto result = quota::refresh_quota(*auth, [](quota::RefreshResult partial) {
+                post_refresh_result(std::move(partial));
+            });
+            post_refresh_result(std::move(result));
+        } else if (part == quota::RefreshPart::usage) {
+            post_refresh_result(quota::refresh_usage(*auth));
+        } else {
+            post_refresh_result(quota::refresh_reset_credits(*auth));
+        }
     }).detach();
+}
+
+void begin_refresh() {
+    if (app.refreshing) {
+        app.manual_refresh_pending = true;
+        return;
+    }
+    start_refresh(quota::RefreshPart::combined);
+}
+
+void begin_auto_refresh(quota::RefreshPart part) {
+    if (app.refreshing) return;
+    start_refresh(part);
 }
 
 HMENU create_menu() {
@@ -372,6 +419,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         wcscpy_s(app.tray.szTip, L"CodexQuotaCard"); Shell_NotifyIconW(NIM_ADD, &app.tray);
         SetTimer(window, kSecondTimer, 1000, nullptr);
         SetTimer(window, kRefreshTimer, app.settings.refresh_interval_seconds * 1000, nullptr);
+        SetTimer(window, kResetCreditsTimer, kResetCreditsIntervalSeconds * 1000, nullptr);
         begin_refresh(); return 0;
     }
     case WM_PAINT: paint(window); return 0;
@@ -408,7 +456,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     case WM_RBUTTONUP: show_context_menu(); return 0;
     case WM_TIMER:
         if (wparam == kSecondTimer) InvalidateRect(window, nullptr, FALSE);
-        else if (wparam == kRefreshTimer) begin_refresh();
+        else if (wparam == kRefreshTimer) begin_auto_refresh(quota::RefreshPart::usage);
+        else if (wparam == kResetCreditsTimer) begin_auto_refresh(quota::RefreshPart::reset_credits);
         else if (wparam == kRefreshAnimationTimer) {
             app.refresh_angle += 36.0f;
             if (app.refresh_angle >= 360.0f) {
@@ -422,7 +471,14 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         return 0;
     case kRefreshDone: {
         std::unique_ptr<quota::RefreshResult> result(reinterpret_cast<quota::RefreshResult*>(lparam));
-        quota::merge_refresh_result(app.quota, *result); app.refreshing = false;
+        quota::merge_refresh_result(app.quota, *result);
+        if (result->is_final) {
+            app.refreshing = false;
+            if (app.manual_refresh_pending) {
+                app.manual_refresh_pending = false;
+                start_refresh(quota::RefreshPart::combined);
+            }
+        }
         InvalidateRect(window, nullptr, FALSE); return 0;
     }
     case kTrayMessage:
@@ -440,7 +496,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         if (!app.explicit_exit) { save_position(); ShowWindow(window, SW_HIDE); return 0; }
         break;
     case WM_DESTROY:
-        KillTimer(window, kSecondTimer); KillTimer(window, kRefreshTimer); KillTimer(window, kRefreshAnimationTimer); Shell_NotifyIconW(NIM_DELETE, &app.tray);
+        KillTimer(window, kSecondTimer); KillTimer(window, kRefreshTimer); KillTimer(window, kResetCreditsTimer); KillTimer(window, kRefreshAnimationTimer); Shell_NotifyIconW(NIM_DELETE, &app.tray);
         if (app.icon) { DestroyIcon(app.icon); app.icon = nullptr; }
         PostQuitMessage(0); return 0;
     }

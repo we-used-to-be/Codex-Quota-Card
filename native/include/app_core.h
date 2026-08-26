@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -45,10 +46,14 @@ struct QuotaInfo {
     double weekly_remaining_percent() const;
 };
 
+enum class RefreshPart { combined, usage, reset_credits };
+
 struct RefreshResult {
     QuotaInfo data;
     bool usage_succeeded = false;
     bool reset_credits_succeeded = false;
+    RefreshPart part = RefreshPart::combined;
+    bool is_final = true;
 };
 
 std::wstring auth_path();
@@ -62,7 +67,10 @@ std::wstring next_theme(const std::wstring& current, bool resolved_dark);
 QuotaInfo parse_usage_json(const std::wstring& json, std::chrono::system_clock::time_point now);
 QuotaInfo parse_reset_credits_json(const std::wstring& json, std::chrono::system_clock::time_point now);
 void merge_refresh_result(QuotaInfo& current, const RefreshResult& result);
-RefreshResult refresh_quota(const AuthInfo& auth);
+using RefreshProgressCallback = std::function<void(RefreshResult)>;
+RefreshResult refresh_quota(const AuthInfo& auth, const RefreshProgressCallback& progress = {});
+RefreshResult refresh_usage(const AuthInfo& auth);
+RefreshResult refresh_reset_credits(const AuthInfo& auth);
 
 bool startup_enabled();
 bool set_startup_enabled(bool enabled, const std::wstring& executable_path);

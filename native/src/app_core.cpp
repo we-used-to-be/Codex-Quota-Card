@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 namespace quota {
@@ -401,14 +402,17 @@ void merge_refresh_result(QuotaInfo& current, const RefreshResult& result) {
     current.status_message = result.data.status_message;
 }
 
-RefreshResult refresh_quota(const AuthInfo& auth) {
+namespace {
+
+RefreshResult refresh_usage_part(const AuthInfo& auth) {
     RefreshResult result;
+    result.part = RefreshPart::usage;
     result.data.plan_type = auth.plan_type.empty() ? L"Unknown plan" : auth.plan_type;
     Status failure = Status::offline;
-    auto usage_response = http_get(L"/backend-api/wham/usage", auth);
-    if (usage_response.transport_ok && usage_response.status >= 200 && usage_response.status < 300) {
+    auto response = http_get(L"/backend-api/wham/usage", auth);
+    if (response.transport_ok && response.status >= 200 && response.status < 300) {
         try {
-            auto usage = parse_usage_json(usage_response.body, Clock::now());
+            auto usage = parse_usage_json(response.body, Clock::now());
             result.data.primary_window = usage.primary_window;
             result.data.secondary_window = usage.secondary_window;
             result.data.weekly_used_percent = usage.weekly_used_percent;
@@ -417,21 +421,69 @@ RefreshResult refresh_quota(const AuthInfo& auth) {
             result.usage_succeeded = usage.has_weekly_usage;
             if (!usage.has_weekly_usage) failure = Status::parse_error;
         } catch (...) { failure = Status::parse_error; }
-    } else failure = http_failure_status(usage_response);
+    } else failure = http_failure_status(response);
+    result.data.status = result.usage_succeeded ? Status::normal : failure;
+    result.data.status_message = result.usage_succeeded ? L"额度已更新" : status_message(failure);
+    return result;
+}
 
-    auto credits_response = http_get(L"/backend-api/wham/rate-limit-reset-credits", auth);
-    if (credits_response.transport_ok && credits_response.status >= 200 && credits_response.status < 300) {
+RefreshResult refresh_reset_credits_part(const AuthInfo& auth) {
+    RefreshResult result;
+    result.part = RefreshPart::reset_credits;
+    result.data.plan_type = auth.plan_type.empty() ? L"Unknown plan" : auth.plan_type;
+    Status failure = Status::offline;
+    auto response = http_get(L"/backend-api/wham/rate-limit-reset-credits", auth);
+    if (response.transport_ok && response.status >= 200 && response.status < 300) {
         try {
-            auto credits = parse_reset_credits_json(credits_response.body, Clock::now());
+            auto credits = parse_reset_credits_json(response.body, Clock::now());
             result.data.available_reset_credits = credits.available_reset_credits;
             result.data.nearest_credit_expiry = credits.nearest_credit_expiry;
             result.reset_credits_succeeded = true;
         } catch (...) { failure = Status::parse_error; }
-    } else {
-        auto candidate = http_failure_status(credits_response);
-        if (candidate == Status::auth_expired || failure != Status::auth_expired) failure = candidate;
-    }
+    } else failure = http_failure_status(response);
+    result.data.status = result.reset_credits_succeeded ? Status::normal : failure;
+    result.data.status_message = result.reset_credits_succeeded ? L"额度已更新" : status_message(failure);
+    return result;
+}
 
+}  // namespace
+
+RefreshResult refresh_quota(const AuthInfo& auth, const RefreshProgressCallback& progress) {
+    RefreshResult usage_result;
+    RefreshResult credits_result;
+    std::thread usage_thread([&] {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        usage_result = refresh_usage_part(auth);
+        if (progress) {
+            auto partial = usage_result;
+            partial.is_final = false;
+            progress(std::move(partial));
+        }
+    });
+    std::thread credits_thread([&] {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        credits_result = refresh_reset_credits_part(auth);
+        if (progress) {
+            auto partial = credits_result;
+            partial.is_final = false;
+            progress(std::move(partial));
+        }
+    });
+    usage_thread.join();
+    credits_thread.join();
+
+    RefreshResult result;
+    result.data.plan_type = auth.plan_type.empty() ? L"Unknown plan" : auth.plan_type;
+    merge_refresh_result(result.data, usage_result);
+    merge_refresh_result(result.data, credits_result);
+    result.usage_succeeded = usage_result.usage_succeeded;
+    result.reset_credits_succeeded = credits_result.reset_credits_succeeded;
+
+    Status failure = Status::offline;
+    for (const auto* part : {&usage_result, &credits_result}) {
+        if (part->data.status == Status::auth_expired) failure = Status::auth_expired;
+        else if (part->data.status == Status::parse_error && failure != Status::auth_expired) failure = Status::parse_error;
+    }
     if (result.usage_succeeded && result.reset_credits_succeeded) {
         result.data.status = Status::normal;
         result.data.status_message = L"额度已更新";
@@ -441,6 +493,10 @@ RefreshResult refresh_quota(const AuthInfo& auth) {
     }
     return result;
 }
+
+RefreshResult refresh_usage(const AuthInfo& auth) { return refresh_usage_part(auth); }
+
+RefreshResult refresh_reset_credits(const AuthInfo& auth) { return refresh_reset_credits_part(auth); }
 
 bool startup_enabled() {
     wchar_t value[32768]{};
