@@ -33,8 +33,8 @@ ctest --test-dir build-native -C Release --output-on-failure
 推送 `v*` 标签会触发 Windows x64 Release 打包，并将便携 ZIP 上传为 Artifact，同时创建 GitHub Release。手动运行 `Package` workflow 只生成 Artifact，适合发布前检查：
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 发布包不应包含 `auth.json`、令牌、个人配置或构建机路径。发布前请先确认本地安全 hook 和 GitHub 的 Gitleaks 检查均通过。

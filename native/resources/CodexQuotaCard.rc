@@ -2,8 +2,8 @@
 #include <windows.h>
 
 1 VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION 1,0,2,0
+ PRODUCTVERSION 1,0,2,0
  FILEFLAGSMASK 0x3fL
  FILEOS 0x40004L
  FILETYPE 0x1L
@@ -13,11 +13,11 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "FileDescription", "Codex quota floating card for Windows\0"
-      VALUE "FileVersion", "1.0.0\0"
+      VALUE "FileVersion", "1.0.2\0"
       VALUE "InternalName", "CodexQuotaCard\0"
       VALUE "OriginalFilename", "CodexQuotaCard.exe\0"
       VALUE "ProductName", "CodexQuotaCard\0"
-      VALUE "ProductVersion", "1.0.0\0"
+      VALUE "ProductVersion", "1.0.2\0"
     END
   END
   BLOCK "VarFileInfo"

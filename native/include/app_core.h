@@ -16,6 +16,8 @@ struct AuthInfo {
 struct Settings {
     int schema_version = 1;
     std::wstring theme = L"System";
+    std::wstring ui_variant = L"Second";
+    bool auto_collapse = true;
     bool topmost = true;
     int refresh_interval_seconds = 60;
     std::optional<int> window_left;

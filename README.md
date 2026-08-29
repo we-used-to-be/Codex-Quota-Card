@@ -32,6 +32,7 @@
 - 启动时、手动和定时刷新额度；
 - 支持浅色、深色和跟随系统主题；
 - 支持窗口置顶、系统托盘和开机启动；
+- 支持自动收起为额度数字卡片，鼠标移入时展开（可在右键菜单关闭）；
 - 支持高 DPI；窗口拖出屏幕后会在拖动结束时回到最近显示器的工作区角落；
 - 圆角悬浮卡片，保持轻量的原生绘制路径。
 
@@ -43,7 +44,7 @@
 - 如果设置了 `CODEX_HOME`，优先读取 `%CODEX_HOME%\.codex\auth.json`；
 - 访问令牌和账号标识只用于向 `https://chatgpt.com` 发起额度请求；
 - 项目不包含遥测、统计上报或第三方分析服务；
-- 主题、置顶、刷新间隔和窗口位置保存到 `%LOCALAPPDATA%\CodexQuotaCard\settings.json`。
+- 主题、置顶、自动收起、刷新间隔和窗口位置保存到 `%LOCALAPPDATA%\CodexQuotaCard\settings.json`。
 
 请勿提交 `auth.json`、访问令牌、账号标识、日志、个人配置或签名证书。发现安全问题时，请按 [SECURITY.md](SECURITY.md) 私下报告，不要公开 Issue。
 
@@ -104,13 +105,13 @@ gitleaks version
 - ZIP 包包含 `CodexQuotaCard.exe`、`README.md`、`LICENSE` 和 `SECURITY.md`，不包含账号文件或个人配置；
 - 标签构建会同时上传 Actions Artifact，并创建带自动生成说明的 GitHub Release；
 - 手动运行 `Package` workflow 只生成 Artifact，不会创建 Release；
-- 包名格式为 `CodexQuotaCard-v1.0.0-win-x64.zip`。
+- 包名格式为 `CodexQuotaCard-v1.0.2-win-x64.zip`。
 
 发布示例：
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 ## 开源说明

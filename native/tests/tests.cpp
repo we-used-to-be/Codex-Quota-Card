@@ -97,7 +97,24 @@ int main() {
         auto path = (std::filesystem::temp_directory_path() / L"CodexQuotaCard-native-settings.json").wstring();
         { std::ofstream stream{std::filesystem::path(path)}; stream << "{\"theme\":\"Dark\",\"unknownFutureField\":42}"; }
         auto settings = quota::load_settings(path);
-        require(settings.theme == L"Dark" && settings.refresh_interval_seconds == 60 && settings.topmost, "legacy settings");
+        require(settings.theme == L"Dark" && settings.ui_variant == L"Second" && settings.auto_collapse && settings.refresh_interval_seconds == 60 && settings.topmost, "legacy settings");
+        std::filesystem::remove(path);
+    });
+    run("ui variant settings", [] {
+        auto path = (std::filesystem::temp_directory_path() / L"CodexQuotaCard-native-ui-variant.json").wstring();
+        { std::ofstream stream{std::filesystem::path(path)}; stream << "{\"uiVariant\":\"Classic\"}"; }
+        auto settings = quota::load_settings(path);
+        require(settings.ui_variant == L"Classic", "ui variant");
+        std::filesystem::remove(path);
+    });
+    run("auto collapse settings", [] {
+        auto path = (std::filesystem::temp_directory_path() / L"CodexQuotaCard-native-auto-collapse.json").wstring();
+        { std::ofstream stream{std::filesystem::path(path)}; stream << "{\"autoCollapse\":false}"; }
+        auto settings = quota::load_settings(path);
+        require(!settings.auto_collapse, "auto collapse read");
+        require(quota::save_settings(settings, path), "auto collapse write");
+        auto saved = quota::load_settings(path);
+        require(!saved.auto_collapse, "auto collapse round trip");
         std::filesystem::remove(path);
     });
     run("broken settings backup", [] {

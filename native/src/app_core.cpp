@@ -318,6 +318,9 @@ Settings load_settings(const std::wstring& requested_path) {
         settings.schema_version = static_cast<int>(integer_value(root, L"schemaVersion").value_or(1));
         auto theme = string_value(root, L"theme").value_or(L"System");
         settings.theme = (_wcsicmp(theme.c_str(), L"Light") == 0) ? L"Light" : (_wcsicmp(theme.c_str(), L"Dark") == 0 ? L"Dark" : L"System");
+        auto ui_variant = string_value(root, L"uiVariant").value_or(L"Second");
+        settings.ui_variant = _wcsicmp(ui_variant.c_str(), L"Classic") == 0 ? L"Classic" : L"Second";
+        settings.auto_collapse = bool_value(root, L"autoCollapse", true);
         settings.topmost = bool_value(root, L"topmost", true);
         settings.refresh_interval_seconds = std::clamp(static_cast<int>(integer_value(root, L"refreshIntervalSeconds").value_or(60)), 30, 3600);
         if (auto value = integer_value(root, L"windowLeft")) settings.window_left = static_cast<int>(*value);
@@ -333,7 +336,9 @@ bool save_settings(const Settings& settings, const std::wstring& requested_path)
     const auto path = requested_path.empty() ? settings_path() : requested_path;
     std::ostringstream json;
     json << "{\"schemaVersion\":1,\"theme\":\"" << wide_to_utf8(settings.theme)
-         << "\",\"topmost\":" << (settings.topmost ? "true" : "false")
+         << "\",\"uiVariant\":\"" << wide_to_utf8(settings.ui_variant == L"Classic" ? L"Classic" : L"Second")
+         << "\",\"autoCollapse\":" << (settings.auto_collapse ? "true" : "false")
+         << ",\"topmost\":" << (settings.topmost ? "true" : "false")
          << ",\"refreshIntervalSeconds\":" << std::clamp(settings.refresh_interval_seconds, 30, 3600);
     if (settings.window_left) json << ",\"windowLeft\":" << *settings.window_left;
     if (settings.window_top) json << ",\"windowTop\":" << *settings.window_top;
