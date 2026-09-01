@@ -17,9 +17,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with:
           languages: c-cpp
       - run: cmake -S . -B build-native -A x64
       - run: cmake --build build-native --config Release --parallel
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4
